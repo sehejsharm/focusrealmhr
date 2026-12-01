@@ -94,10 +94,12 @@ function parse(row: { record: string } | undefined): Candidate | null {
 /**
  * The smallest possible database read. The nightly job calls it so a free
  * Supabase project never counts as idle (it is paused after ~7 quiet days).
- * Nothing to do once records are on D1, which is never paused.
+ * Runs even when records are on D1: Supabase stays the backup (and may still
+ * hold older files), and a paused project cannot be read. It stops only when
+ * the Supabase variables are removed.
  */
 export async function keepDatabaseAwake(): Promise<void> {
-  if (onD1() || !supabaseConfigured()) return;
+  if (!supabaseConfigured()) return;
   const { error } = await db().from(TABLE).select("id").limit(1);
   if (error) throw new Error(`Supabase keep-alive failed: ${error.message}`);
 }
