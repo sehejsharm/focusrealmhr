@@ -9,6 +9,8 @@ import type { NextConfig } from "next";
 const onHub = Boolean(process.env.FOCUS_REALM_HUB_URL);
 
 const nextConfig: NextConfig = {
+  // A small self-contained server, for the one-container website (cloud/Dockerfile in the Workspace repository).
+  ...(process.env.BUILD_STANDALONE ? { output: "standalone" as const } : {}),
   ...(onHub ? { assetPrefix: "/hr-static" } : {}),
   // The onboarding handbooks are read at runtime from a path built at call
   // time, which the file tracer cannot follow — without this they are missing
