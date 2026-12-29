@@ -43,6 +43,7 @@
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-pulse-ring: pulse-ring 2.2s var(--ease-out-expo) infinite;
   --animate-pop-in: pop-in 220ms var(--ease-out-expo) both;
+  --animate-rise: rise 260ms var(--ease-out-expo) both;
 
   @keyframes shimmer {
     0% { background-position: -400px 0; }
@@ -401,6 +402,21 @@
 .fr-theme-icon-in {
   animation: fr-theme-icon-in 220ms var(--ease-out-expo) both;
 }
+
+/* The console's dialogs, sheets and menus: the Workspace's own movements. */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes dialog-in {
+  from { opacity: 0; transform: translate(-50%, -48%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes dialog-out {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  to { opacity: 0; transform: translate(-50%, -49%) scale(0.98); }
+}
+@keyframes sheet-in-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes pop-out { from { opacity: 1; } to { opacity: 0; transform: scale(0.98); } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* Colours change in one frame when the theme switches, not in a cascade of
    per-element transitions. */

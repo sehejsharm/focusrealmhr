@@ -11,8 +11,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Lock } from "lucide-react";
-import { Button, Card, Field, Notice, SectionTitle, ThemeToggle, Wordmark, inputClass, inputStyle } from "./ui";
+import BrandMark from "../BrandMark";
+import { Button, Field, Notice, ThemeToggle, inputClass } from "./ui";
 
 /**
  * The founders' console asks for the passcode every time it is opened: a new
@@ -39,6 +39,40 @@ type GateStatus = "locked" | "open" | "expired";
 const LOCK_CHANNEL = "fr-admin-lock";
 
 let status: GateStatus = "locked";
+
+/** Who opened the console. Known only when they came from the Workspace. */
+export interface Founder {
+  name: string | null;
+  employeeCode: string | null;
+}
+
+interface SignIn {
+  founder: Founder;
+  /** The console sits behind the single Focus Realm website, next to the other apps. */
+  hub: boolean;
+}
+
+let signIn: SignIn = { founder: { name: null, employeeCode: null }, hub: false };
+
+/** Opens the console with what the server said about this sign-in. */
+async function openWith(response: Response) {
+  const data = (await response.json().catch(() => null)) as {
+    name?: string;
+    employeeCode?: string;
+    hub?: boolean;
+  } | null;
+  const again = status === "expired";
+  signIn = {
+    // The passcode does not say who typed it, so a page being resumed keeps the name it had.
+    founder: data?.name
+      ? { name: data.name, employeeCode: data.employeeCode ?? null }
+      : again
+        ? signIn.founder
+        : { name: null, employeeCode: null },
+    hub: Boolean(data?.hub),
+  };
+  setStatus("open");
+}
 const listeners = new Set<() => void>();
 
 function getStatus(): GateStatus {
@@ -77,9 +111,14 @@ export async function adminFetch(input: string, init?: RequestInit): Promise<Res
   return response;
 }
 
-interface AdminGateApi {
+interface AdminGateApi extends SignIn {
   /** Lock the console now, in every open tab: end the session, show the gate. */
   lock: () => void;
+}
+
+/** False while the passcode is being asked for. Dialogs step aside for it. */
+export function useGateOpen(): boolean {
+  return useSyncExternalStore(subscribe, getStatus, () => null) === "open";
 }
 
 const AdminGateContext = createContext<AdminGateApi | null>(null);
@@ -113,22 +152,26 @@ export default function AdminGate({ children }: { children: ReactNode }) {
       url.searchParams.delete("launch");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
-    ending.current = endSessionAfter(ending.current);
-    ending.current
-      .then(() =>
-        ticket
-          ? fetch("/api/onboarding/admin/sso", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ ticket }),
-            }).catch(() => null)
-          : null,
-      )
-      .then((response) => {
-        if (!live) return;
-        if (response?.ok) setStatus("open");
-        else setSessionCleared(true);
-      });
+    async function begin() {
+      if (ticket) {
+        // A good ticket replaces whatever session was left behind, so there is
+        // nothing to end first: one request instead of two.
+        await ending.current;
+        const response = await fetch("/api/onboarding/admin/sso", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ticket }),
+        }).catch(() => null);
+        if (response?.ok) {
+          if (live) await openWith(response);
+          return;
+        }
+      }
+      ending.current = endSessionAfter(ending.current);
+      await ending.current;
+      if (live) setSessionCleared(true);
+    }
+    void begin();
     return () => {
       live = false;
     };
@@ -164,12 +207,14 @@ export default function AdminGate({ children }: { children: ReactNode }) {
     channel.current?.postMessage("lock");
   }, []);
 
-  const api = useMemo(() => ({ lock }), [lock]);
-
-  if (current === null) return null;
+  // signIn only changes as the gate opens, which changes `current` too.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const api = useMemo(() => ({ lock, ...signIn }), [lock, current]);
 
   const showGate = current === "expired" || (current === "locked" && sessionCleared);
   const keepPage = current !== "locked";
+
+  if (current === null || (current === "locked" && !sessionCleared)) return <Opening />;
 
   // The page keeps the same place in the tree whether or not the gate covers
   // it, so React holds on to its state while the passcode is asked again.
@@ -179,7 +224,6 @@ export default function AdminGate({ children }: { children: ReactNode }) {
         <PasscodeGate
           resuming={current === "expired"}
           sessionEnded={() => ending.current}
-          onDone={() => setStatus("open")}
         />
       )}
       {keepPage && (
@@ -191,25 +235,28 @@ export default function AdminGate({ children }: { children: ReactNode }) {
   );
 }
 
-/** Signs out of the console on this device and returns to the passcode gate. */
-export function LockButton() {
-  const { lock } = useAdminGate();
+/** Shown for the moment it takes to check who is there, instead of a blank page. */
+function Opening() {
   return (
-    <Button variant="ghost" onClick={lock}>
-      <Lock className="size-4" aria-hidden />
-      Lock
-    </Button>
+    <div role="status" className="relative grid min-h-dvh place-items-center overflow-hidden">
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[image:var(--glow)]" />
+      <div className="flex flex-col items-center gap-5">
+        <span className="relative flex">
+          <span aria-hidden className="absolute inset-0 animate-pulse-ring rounded-[28%] bg-brand/25" />
+          <BrandMark size={56} variant="tile" className="relative" />
+        </span>
+        <p className="text-sm text-fg-muted">Opening the HR console</p>
+      </div>
+    </div>
   );
 }
 
 function PasscodeGate({
   resuming,
   sessionEnded,
-  onDone,
 }: {
   resuming: boolean;
   sessionEnded: () => Promise<unknown>;
-  onDone: () => void;
 }) {
   const [passcode, setPasscode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -234,43 +281,54 @@ function PasscodeGate({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passcode }),
     }).catch(() => null);
-    setBusy(false);
 
     if (!response?.ok) {
+      setBusy(false);
       setMessage(response ? "Incorrect passcode." : "Could not reach the server. Try again.");
       return;
     }
-    onDone();
+    await openWith(response);
   }
 
   return (
-    <div className="mx-auto w-full max-w-md px-4 py-16 sm:px-6">
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <Wordmark subtitle="HR console" href="/hr/admin" />
-        <ThemeToggle />
-      </div>
-      <Card>
-        <SectionTitle
-          title={resuming ? "Session ended" : "Founders only"}
-          lead={
-            resuming
-              ? "Your session ended — two hours passed, or the console was opened in another tab. Enter the passcode to carry on where you left off; nothing on this page is lost."
-              : "This console shows candidates' identity documents. Enter the shared passcode to continue — it is asked for every time the console is opened."
-          }
-        />
-        <div className="space-y-4">
-          {hub && (
+    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-4 py-16">
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-grid opacity-60 [mask-image:radial-gradient(60%_60%_at_50%_40%,black,transparent)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[image:var(--glow)]" />
+      <ThemeToggle look="quiet" className="absolute top-4 right-4" />
+
+      <div className="relative w-full max-w-[400px] animate-rise">
+        <div className="mb-7 flex flex-col items-center text-center">
+          <BrandMark size={52} variant="tile" />
+          <h1 className="mt-5 text-[26px] leading-tight font-semibold tracking-[-0.025em] text-fg">
+            {resuming ? "Session ended" : "HR console"}
+          </h1>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-pretty text-fg-muted">
+            {resuming
+              ? "Two hours passed, or the console was opened in another tab. Enter the passcode to carry on where you left off. Nothing on this page is lost."
+              : "Founders only. It holds identity documents, so it asks every time it is opened."}
+          </p>
+        </div>
+
+        <form
+          className="space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-md sm:p-6"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (passcode && !busy) void submit();
+          }}
+        >
+          {hub && !resuming && (
             <>
               <a
                 href="/launch/hr"
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-bold"
-                style={{ backgroundColor: "var(--brand)", color: "var(--brand-fg)" }}
+                className="flex h-11 w-full items-center justify-center rounded-xl bg-brand-solid px-5 text-[15px] font-medium text-brand-fg shadow-press transition hover:bg-brand-solid-hover hover:shadow-brand"
               >
-                Sign in with the Workspace
+                Continue with your Workspace login
               </a>
-              <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
-                Founders only. Or use the shared passcode:
-              </p>
+              <div className="flex items-center gap-3 text-xs text-fg-subtle">
+                <span className="h-px flex-1 bg-line" />
+                or the shared passcode
+                <span className="h-px flex-1 bg-line" />
+              </div>
             </>
           )}
           <Field label="Passcode">
@@ -278,53 +336,17 @@ function PasscodeGate({
               type="password"
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && passcode && !busy && submit()}
               className={inputClass}
-              style={inputStyle}
               autoComplete="off"
               autoFocus
             />
           </Field>
           {message && <Notice tone="bad">{message}</Notice>}
-          <Button disabled={busy || !passcode} onClick={submit}>
-            {busy ? "Checking…" : "Enter"}
+          <Button type="submit" variant={hub && !resuming ? "ghost" : "primary"} disabled={busy || !passcode} className="w-full">
+            {busy ? "Checking…" : resuming ? "Carry on" : "Open the console"}
           </Button>
-        </div>
-      </Card>
+        </form>
+      </div>
     </div>
-  );
-}
-
-/**
- * Moves between the three apps on the single Focus Realm website. Founders can
- * use all three, so both links show. Plain <a>: each app is a separate site
- * behind the same address, so it is a full page load (see next.config.ts).
- * Shows nothing until the console sits behind that website.
- */
-export function AppSwitcher() {
-  const [hub, setHub] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/onboarding/admin/sso")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setHub(Boolean(data?.hub)))
-      .catch(() => {});
-  }, []);
-
-  if (!hub) return null;
-  const link = "inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-bold";
-  return (
-    <nav aria-label="Focus Realm apps" className="flex items-center gap-1">
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- "/" is the Workspace, another app on this address */}
-      <a href="/" className={link} style={{ border: "1px solid var(--line)" }}>
-        Workspace
-      </a>
-      <span className={link} style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand-soft-fg)" }} aria-current="page">
-        HR console
-      </span>
-      <a href="/crm" className={link} style={{ border: "1px solid var(--line)" }}>
-        Sales CRM
-      </a>
-    </nav>
   );
 }

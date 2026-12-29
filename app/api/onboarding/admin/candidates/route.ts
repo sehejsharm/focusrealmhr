@@ -1,16 +1,7 @@
 import { error, isAdmin, json } from "@/lib/onboarding/api.server";
 import { createCandidate, getCandidate, listCandidates } from "@/lib/onboarding/store.server";
-import { agreementReady, companiesOf, currentStage, endDateOf, retentionOf } from "@/lib/onboarding/stage";
 import { ALL_COMPANIES, isCompany } from "@/lib/onboarding/content";
-import { maskAadhaar } from "@/lib/onboarding/security.server";
-import {
-  CERTIFICATE_KINDS,
-  activeCertificate,
-  certificateWindow,
-  certificatesAwaitingApproval,
-  plannedCertificates,
-} from "@/lib/onboarding/certificates";
-import { offboardingState } from "@/lib/onboarding/offboarding";
+import { personRow } from "@/lib/onboarding/admin-view.server";
 import { describeWorkspaceFailure, linkWorkspaceAccount } from "@/lib/onboarding/workspace.server";
 import { othersSharingEmail } from "@/lib/onboarding/shared-email";
 import { crmConfigured, describeCrmFailure, linkCrmAccount, wantsCrm } from "@/lib/onboarding/crm.server";
@@ -19,9 +10,7 @@ import {
   DEFAULT_TERM_MONTHS,
   MAX_TERM_MONTHS,
   MIN_TERM_MONTHS,
-  aadhaarLast4Of,
   trackIdFromLabel,
-  trackOf,
 } from "@/lib/onboarding/types";
 import type { AgreementPlan, TrackDefinition } from "@/lib/onboarding/types";
 
@@ -31,42 +20,7 @@ export async function GET() {
 
   const candidates = await listCandidates();
 
-  return json(
-    candidates.map((c) => ({
-      id: c.id,
-      token: c.token,
-      invitedName: c.invitedName,
-      invitedEmail: c.invitedEmail,
-      track: c.track,
-      role: trackOf(c),
-      startDate: c.startDate,
-      endDate: endDateOf(c),
-      termMonths: c.termMonths ?? DEFAULT_TERM_MONTHS,
-      agreementKind: c.agreement?.kind ?? "standard",
-      companies: companiesOf(c),
-      agreementReady: agreementReady(c),
-      removal: c.removal ? { leftOn: c.removal.leftOn, reason: c.removal.reason ?? null } : null,
-      existing: Boolean(c.existing),
-      retention: retentionOf(c),
-      createdAt: c.createdAt,
-      stage: currentStage(c),
-      fullName: c.details?.fullName ?? null,
-      aadhaarMasked: c.details ? maskAadhaar(aadhaarLast4Of(c.details)) : null,
-      signedAt: c.signature?.signedAt ?? null,
-      contractVerifiedAt: c.contractVerifiedAt ?? null,
-      emailRequestedAt: c.emailRequestedAt ?? null,
-      mailbox: c.mailbox?.address ?? null,
-      tests: c.tests,
-      certificateWindow: certificateWindow(c),
-      /** Documents drafted and waiting for a founder's approval. */
-      certificatesAwaiting: certificatesAwaitingApproval(c),
-      certificatesIssued: CERTIFICATE_KINDS.filter((kind) => activeCertificate(c, kind)),
-      /** How many documents this person is to receive — all three, unless a founder declined one. */
-      certificatesPlanned: plannedCertificates(c).length,
-      offboarding: offboardingState(c).status,
-      offboardedAt: c.offboarding?.submittedAt ?? null,
-    })),
-  );
+  return json(candidates.map(personRow));
 }
 
 export async function POST(request: Request) {
@@ -227,11 +181,14 @@ export async function POST(request: Request) {
    * each gets their own Workspace login. The founders are only told who else
    * uses it.
    */
-  const sharedWith = othersSharingEmail(candidate, await listCandidates().catch(() => []));
+  const everyone = await listCandidates().catch(() => []);
+  const sharedWith = othersSharingEmail(candidate, everyone);
+  // Their line for the People list, with the logins just created on it.
+  const row = personRow(everyone.find((c) => c.id === candidate.id) ?? candidate);
 
   // An existing employee's link opens their employee portal rather than onboarding.
   return json(
-    { id: candidate.id, token: candidate.token, workspace, workspaceError, crm, crmError, sharedWith },
+    { id: candidate.id, token: candidate.token, workspace, workspaceError, crm, crmError, sharedWith, row },
     201,
   );
 }
