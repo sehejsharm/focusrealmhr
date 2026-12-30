@@ -59,12 +59,12 @@ export const RESOURCES: Resource[] = [
     id: "video-focus-realm",
     company: "focus-realm",
     kind: "video",
-    title: "Focus Realm — company walkthrough",
+    title: "Welcome to Focus Realm",
     subtitle: "Video briefing",
     summary:
-      "Watch alongside the Focus Realm handbook. Covers the two verticals and the positioning rules in narrated form.",
-    meta: "Google Drive",
-    url: "https://drive.google.com/file/d/1E5hAJHwy69YFktA9gtyDekW4j3kop5FJ/view",
+      "Start here, then read the handbook. What we do (Mise for hotels, Focus Realm Education for schools, colleges and universities), how we build it, and the three founders you'll be working with.",
+    meta: "Google Drive · 4 minutes",
+    url: "https://drive.google.com/file/d/1mZGalFI7zadDJdXfBWK9D6snHcMEMYbe/view",
   },
   {
     id: "video-recharga",

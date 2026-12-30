@@ -12,7 +12,8 @@ export const metadata: Metadata = { title: "HR console · Focus Realm" };
  */
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AdminGate>
+    // Read when the site is built, as in next.config.ts: these pages stay static.
+    <AdminGate onHub={Boolean(process.env.FOCUS_REALM_HUB_URL)}>
       <ConsoleData>
         <Shell>{children}</Shell>
       </ConsoleData>

@@ -130,7 +130,14 @@ export function useAdminGate(): AdminGateApi {
 }
 
 /** Renders its children only once this tab has been unlocked with the passcode. */
-export default function AdminGate({ children }: { children: ReactNode }) {
+export default function AdminGate({
+  onHub = false,
+  children,
+}: {
+  /** Built for the single website, where founders can sign in from the Workspace. */
+  onHub?: boolean;
+  children: ReactNode;
+}) {
   // null while rendering on the server, before this tab can be asked.
   const current = useSyncExternalStore(subscribe, getStatus, () => null);
   // Whether a locked page has finished throwing away any session it found.
@@ -224,6 +231,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
         <PasscodeGate
           resuming={current === "expired"}
           sessionEnded={() => ending.current}
+          onHub={onHub}
         />
       )}
       {keepPage && (
@@ -254,20 +262,23 @@ function Opening() {
 function PasscodeGate({
   resuming,
   sessionEnded,
+  onHub,
 }: {
   resuming: boolean;
   sessionEnded: () => Promise<unknown>;
+  onHub: boolean;
 }) {
   const [passcode, setPasscode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // On the single website, founders open the console from the Workspace instead.
-  const [hub, setHub] = useState(false);
+  // Built for it, so the button is there at once; the server then confirms.
+  const [hub, setHub] = useState(onHub);
 
   useEffect(() => {
     fetch("/api/onboarding/admin/sso")
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setHub(Boolean(data?.hub)))
+      .then((data) => data && setHub(Boolean(data.hub)))
       .catch(() => {});
   }, []);
 
