@@ -1,11 +1,10 @@
 import { clientIp, error, isAdmin, json } from "@/lib/onboarding/api.server";
-import { getCandidate, listCandidates, updateCandidate } from "@/lib/onboarding/store.server";
-import { othersSharingEmail } from "@/lib/onboarding/shared-email";
-import { buildContract } from "@/lib/onboarding/contract";
-import { companiesOf, currentStage, retentionOf } from "@/lib/onboarding/stage";
-import { formatAadhaar, formatLongDate } from "@/lib/onboarding/contract";
-import { generatePassword, maskAadhaar, offboardingCode, seal } from "@/lib/onboarding/security.server";
-import { DEFAULT_TERM_MONTHS, MAX_TERM_MONTHS, MIN_TERM_MONTHS, aadhaarLast4Of, type Candidate, type CertificateKind } from "@/lib/onboarding/types";
+import { getCandidate, updateCandidate } from "@/lib/onboarding/store.server";
+import { adminRecord, personRow } from "@/lib/onboarding/admin-view.server";
+import { currentStage, retentionOf } from "@/lib/onboarding/stage";
+import { formatLongDate } from "@/lib/onboarding/contract";
+import { generatePassword, seal } from "@/lib/onboarding/security.server";
+import { DEFAULT_TERM_MONTHS, MAX_TERM_MONTHS, MIN_TERM_MONTHS, type Candidate, type CertificateKind } from "@/lib/onboarding/types";
 import {
   CERTIFICATE_LABEL,
   activeCertificate,
@@ -14,7 +13,6 @@ import {
   isCertificateKind,
   isDeclined,
 } from "@/lib/onboarding/certificates";
-import { lastDayOf, offboardingLinkAvailable, offboardingState } from "@/lib/onboarding/offboarding";
 import { resetWorkspacePassword } from "@/lib/onboarding/workspace-sync.server";
 import { resetCrmPassword } from "@/lib/onboarding/crm-sync.server";
 import {
@@ -26,7 +24,6 @@ import {
   recordCrmLogin,
   refreshCrmAccount,
   restoreInCrm,
-  wantsCrm,
 } from "@/lib/onboarding/crm.server";
 import {
   claimWorkspacePassword,
@@ -68,77 +65,32 @@ export async function GET(
   const candidate = await getCandidate(id);
   if (!candidate) return error("Not found.", 404);
 
-  const { mailbox, workspace, crm, ...rest } = candidate;
-  const offboarding = offboardingState(candidate);
-
-  return json({
-    ...rest,
-    certificateWindow: certificateWindow(candidate),
-    offboardingState: offboarding,
-    // Shown from two days before the last day, ready to send.
-    offboardingLink: offboardingLinkAvailable(offboarding)
-      ? `/hr/offboarding/${offboardingCode(candidate.id)}`
-      : null,
-    stage: currentStage(candidate),
-    companies: companiesOf(candidate),
-    retention: retentionOf(candidate),
-    // In full only on records from before the portal stopped collecting it.
-    aadhaarFormatted: candidate.details
-      ? candidate.details.aadhaarNumber
-        ? formatAadhaar(candidate.details.aadhaarNumber)
-        : maskAadhaar(aadhaarLast4Of(candidate.details))
-      : null,
-    contract: buildContract(candidate),
-    // The sealed password is never returned — it is the candidate's to view.
-    mailbox: mailbox
-      ? {
-          address: mailbox.address,
-          provisionedAt: mailbox.provisionedAt,
-          viewedAt: mailbox.viewedAt ?? null,
-          collected: !mailbox.sealedPassword,
-        }
-      : null,
-    // Nor is the sealed Workspace password — it comes only from the one-time reveal.
-    workspace: workspace
-      ? {
-          loginId: workspace.loginId,
-          provisionedAt: workspace.provisionedAt,
-          viewedAt: workspace.viewedAt ?? null,
-          collected: !workspace.sealedPassword,
-          offboarded: workspace.offboarded ?? null,
-        }
-      : null,
-    // After this, the daily sweep makes them a former employee in the Workspace.
-    // The Sales CRM, for sales people. Never the sealed password.
-    crm: crm
-      ? {
-          loginId: crm.loginId,
-          crmRole: crm.crmRole ?? null,
-          provisionedAt: crm.provisionedAt,
-          viewedAt: crm.viewedAt ?? null,
-          collected: !crm.sealedPassword,
-          offboarded: crm.offboarded ?? null,
-        }
-      : null,
-    wantsCrm: wantsCrm(candidate),
-    crmLoginUrl: crmLoginUrl(),
-    lastDayOver: lastDayOver(candidate),
-    lastDay: lastDayOf(candidate),
-    // Null while the Workspace connection is switched off.
-    workspaceLoginUrl: workspaceLoginUrl(),
-    // Others on the same invite address or mailbox. Allowed — shown, never refused.
-    sharedEmailWith: othersSharingEmail(candidate, await listCandidates().catch(() => [])),
-  });
+  return json({ record: adminRecord(candidate), row: personRow(candidate) });
 }
 
 /**
- * The three decisions the founders make: verify a signed agreement, send it
- * back, or provision the mailbox.
+ * Everything a founder can do to one record. The answer to an action that
+ * worked carries the record as it now stands, so the console shows the result
+ * without asking for it again.
  */
 export async function POST(
   request: Request,
-  { params }: { params: Promise<{ id: string }> },
+  context: { params: Promise<{ id: string }> },
 ) {
+  const response = await act(request, context);
+  if (!response.ok) return response;
+
+  const data = (await response.json()) as Record<string, unknown>;
+  const { id } = await context.params;
+  // The action is done and saved; failing to read it back must not say otherwise.
+  const fresh = await getCandidate(id).catch(() => null);
+  return json(fresh ? { ...data, record: adminRecord(fresh), row: personRow(fresh) } : data);
+}
+
+async function act(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+): Promise<Response> {
   if (!(await isAdmin())) return error("Not authorised.", 401);
 
   const { id } = await params;
@@ -169,7 +121,11 @@ export async function POST(
   } | null;
 
   // A removed intern's record is frozen: restore them before acting on it.
-  if (candidate.removal && body?.action !== "restore") {
+  // The offer letter is the exception: people ask for one after they have left.
+  const offerLetter =
+    body?.kind === "offer-letter" &&
+    ["issue-certificate", "withdraw-certificate", "decline-certificate", "undo-decline"].includes(body.action ?? "");
+  if (candidate.removal && body?.action !== "restore" && !offerLetter) {
     return error("This person has been removed. Restore them before making changes.", 409);
   }
 

@@ -103,12 +103,30 @@ export function ThemeSync() {
   return null;
 }
 
+/** The theme showing now, and a way to change it. */
+export function useTheme() {
+  const resolved = useSyncExternalStore(subscribeTheme, themeSnapshot, serverThemeSnapshot);
+  return { resolved, setPreference: setThemePreference };
+}
+
+/** The same square button as before for candidates; the console's top bar wears the Workspace's quieter one. */
+const THEME_TOGGLE_LOOK = {
+  framed: "size-11 border border-line bg-surface shadow-xs hover:border-line-strong",
+  quiet: "size-9 pointer-coarse:size-10",
+} as const;
+
 /**
  * Switches between light and dark and remembers the choice. Place it at the
  * right end of a page's top bar, after the page's own header actions.
  */
-export function ThemeToggle({ className = "" }: { className?: string }) {
-  const resolved = useSyncExternalStore(subscribeTheme, themeSnapshot, serverThemeSnapshot);
+export function ThemeToggle({
+  className = "",
+  look = "framed",
+}: {
+  className?: string;
+  look?: keyof typeof THEME_TOGGLE_LOOK;
+}) {
+  const { resolved } = useTheme();
   // Only animate the icon after a switch, not on first paint.
   const [switched, setSwitched] = useState(false);
   const next: ResolvedTheme = resolved === "dark" ? "light" : "dark";
@@ -123,7 +141,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       }}
       aria-label={label}
       title={label}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[10px] border border-line bg-surface text-fg-muted shadow-xs transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-line-strong hover:bg-surface-hover hover:text-fg active:scale-[0.97] ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[10px] text-fg-muted transition-[background-color,border-color,color,transform] duration-150 ease-out hover:bg-surface-hover hover:text-fg active:scale-[0.97] ${THEME_TOGGLE_LOOK[look]} ${className}`}
     >
       <span key={resolved} aria-hidden className={`inline-flex ${switched ? "fr-theme-icon-in" : ""}`}>
         {resolved === "dark" ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { error, json } from "@/lib/onboarding/api.server";
+import { hubUrl } from "@/lib/onboarding/hub.server";
 import { ADMIN_COOKIE, checkPasscode, issueAdminSession } from "@/lib/onboarding/security.server";
 
 export async function POST(request: Request) {
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     path: "/",
   });
 
-  return json({ ok: true });
+  return json({ ok: true, hub: hubUrl() !== null });
 }
 
 export async function DELETE() {

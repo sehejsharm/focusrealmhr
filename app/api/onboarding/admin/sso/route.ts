@@ -24,5 +24,5 @@ export async function POST(request: Request) {
     secure: process.env.NODE_ENV === "production",
     path: "/",
   });
-  return json({ ok: true, name: launch.name });
+  return json({ ok: true, name: launch.name, employeeCode: launch.employeeCode, hub: true });
 }
