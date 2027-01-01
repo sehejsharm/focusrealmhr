@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { error, json } from "@/lib/onboarding/api.server";
 import { ADMIN_COOKIE, issueAdminSession } from "@/lib/onboarding/security.server";
-import { hubUrl, verifyLaunch } from "@/lib/onboarding/hub.server";
+import { firstUse, hubUrl, verifyLaunch } from "@/lib/onboarding/hub.server";
 
 /** Whether the console sits behind the single website, so the gate can offer Workspace sign-in. */
 export async function GET() {
@@ -15,7 +15,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { ticket?: string } | null;
   const launch = verifyLaunch(body?.ticket);
-  if (!launch) return error("This sign-in link has expired. Open the HR console from the Workspace again.", 401);
+  if (!launch || !firstUse(body!.ticket!)) return error("This sign-in link has expired. Open the HR console from the Workspace again.", 401);
 
   const store = await cookies();
   store.set(ADMIN_COOKIE, issueAdminSession(), {

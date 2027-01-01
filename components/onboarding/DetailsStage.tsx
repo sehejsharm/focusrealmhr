@@ -1,5 +1,6 @@
 "use client";
 
+import { request as send } from "@/lib/onboarding/request";
 import { useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, Upload } from "lucide-react";
@@ -81,18 +82,17 @@ export default function DetailsStage({
     setMessage(null);
 
     const form = new FormData(event.currentTarget);
-    const response = await fetch(`/api/onboarding/session/${token}/details`, {
+    const response = await send<CandidateView>(`/api/onboarding/session/${token}/details`, {
       method: "POST",
       body: form,
     });
-    const data = await response.json();
 
     setBusy(false);
     if (!response.ok) {
-      setMessage(data.error ?? "Something went wrong.");
+      setMessage(response.error);
       return;
     }
-    onSaved(data as CandidateView);
+    onSaved(response.data);
   }
 
   return (

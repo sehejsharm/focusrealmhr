@@ -131,7 +131,8 @@ export async function getCandidate(id: string): Promise<Candidate | null> {
     return parse(rows[0]);
   }
 
-  const { data } = await db().from(TABLE).select("record").eq("id", id).maybeSingle();
+  const { data, error } = await db().from(TABLE).select("record").eq("id", id).maybeSingle();
+  if (error) throw new Error(`Could not read the record: ${error.message}`);
   return (data?.record as Candidate) ?? null;
 }
 
@@ -145,12 +146,14 @@ export async function getCandidateByToken(token: string): Promise<Candidate | nu
     return parse(rows[0]);
   }
 
-  const { data } = await db()
+  const { data, error } = await db()
     .from(TABLE)
     .select("record")
     .eq("token", token)
     .is("archived_at", null)
     .maybeSingle();
+  // "Could not look" must never read as "no such link".
+  if (error) throw new Error(`Could not read the record: ${error.message}`);
 
   // Existing employees use theirs as the link to the employee portal.
   return (data?.record as Candidate) ?? null;
@@ -247,12 +250,13 @@ export async function updateCandidate(
       continue; // Someone else wrote first — re-read and reapply.
     }
 
-    const { data } = await db()
+    const { data, error: readError } = await db()
       .from(TABLE)
       .select("record, version")
       .eq("id", id)
       .maybeSingle<Row>();
 
+    if (readError) throw new Error(`Could not read the record: ${readError.message}`);
     if (!data) return null;
 
     const next = mutate(data.record);

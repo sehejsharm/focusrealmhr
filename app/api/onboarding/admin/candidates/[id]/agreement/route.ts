@@ -1,5 +1,5 @@
 import { applyAgreementChange } from "@/lib/onboarding/agreement-change";
-import { error, isAdmin, json } from "@/lib/onboarding/api.server";
+import { error, inlineDisposition, isAdmin, json } from "@/lib/onboarding/api.server";
 import { getCandidate, readUpload, saveUpload, updateCandidate } from "@/lib/onboarding/store.server";
 import { convertAgreementText, extractAgreementText } from "@/lib/onboarding/agreement-import.server";
 import { termClauseBody } from "@/lib/onboarding/contract";
@@ -126,7 +126,7 @@ export async function GET(
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": document.mimeType,
-      "content-disposition": `inline; filename="${document.originalName.replace(/"/g, "")}"`,
+      "content-disposition": inlineDisposition(document.originalName),
       "cache-control": "private, no-store",
     },
   });

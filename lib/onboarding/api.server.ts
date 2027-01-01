@@ -37,3 +37,14 @@ export function requiredString(value: FormDataEntryValue | null, max = 500): str
   const trimmed = value.trim();
   return trimmed.length > 0 && trimmed.length <= max ? trimmed : null;
 }
+
+/**
+ * A Content-Disposition for a file someone named. Headers carry only plain
+ * characters, so a name in Hindi, or with a long dash, goes in the encoded form
+ * beside a plain fallback; put in as it is, the file could not be opened at all.
+ */
+export function inlineDisposition(name: string): string {
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `inline; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}

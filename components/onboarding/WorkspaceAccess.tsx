@@ -1,5 +1,6 @@
 "use client";
 
+import { request as send } from "@/lib/onboarding/request";
 import { useState } from "react";
 import { Copy, Eye, KeyRound } from "lucide-react";
 import { Button, Card, Notice, SectionTitle } from "./ui";
@@ -55,15 +56,14 @@ export default function WorkspaceAccess({
     setBusy(true);
     setMessage(null);
 
-    const response = await fetch(`/api/onboarding/session/${token}/${app.path}`, { method: "POST" });
-    const data = await response.json();
+    const response = await send<Login>(`/api/onboarding/session/${token}/${app.path}`, { method: "POST" });
     setBusy(false);
 
     if (!response.ok) {
-      setMessage(data.error ?? `Could not fetch your ${app.eyebrow} login.`);
+      setMessage(response.error);
       return;
     }
-    setLogin(data as Login);
+    setLogin(response.data);
   }
 
   if (login) {

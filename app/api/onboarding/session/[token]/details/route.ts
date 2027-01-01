@@ -102,8 +102,10 @@ export async function POST(
     consent,
   };
 
-  const updated = await updateCandidate(candidate.id, (c) => ({ ...c, details }));
+  const updated = await updateCandidate(candidate.id, (c) => (c.details ? c : { ...c, details }));
   if (!updated) return error("Could not save your details.", 500);
+  // Sent twice at once: the first one counts.
+  if (updated.details?.aadhaarFile?.storedAs !== storedAs) return error("Your details have already been submitted.", 409);
 
   // The Workspace picks up their full name and phone. Never holds up the submission.
   await refreshWorkspaceAccount(updated).catch(console.error);

@@ -1,4 +1,4 @@
-import { error } from "@/lib/onboarding/api.server";
+import { error, inlineDisposition } from "@/lib/onboarding/api.server";
 import { getCandidateByToken, readUpload } from "@/lib/onboarding/store.server";
 import { currentStage, requiredTestIds } from "@/lib/onboarding/stage";
 import { assessmentsPassedPhrase } from "@/lib/onboarding/content";
@@ -31,7 +31,7 @@ export async function GET(
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": document.mimeType,
-      "content-disposition": `inline; filename="${document.originalName.replace(/"/g, "")}"`,
+      "content-disposition": inlineDisposition(document.originalName),
       "cache-control": "private, no-store",
     },
   });

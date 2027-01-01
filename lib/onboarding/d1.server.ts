@@ -34,6 +34,7 @@ export function d1(): D1 | null {
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
           body: JSON.stringify({ sql, params }),
           cache: "no-store",
+          signal: AbortSignal.timeout(20_000),
         });
         const body = (await res.json().catch(() => null)) as {
           success?: boolean;

@@ -1,5 +1,6 @@
 "use client";
 
+import { request } from "@/lib/onboarding/request";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -11,7 +12,7 @@ import MailboxStage from "@/components/onboarding/MailboxStage";
 import StageRail from "@/components/onboarding/StageRail";
 import TestsStage from "@/components/onboarding/TestsStage";
 import WorkspaceAccess from "@/components/onboarding/WorkspaceAccess";
-import { Card, Notice, SectionTitle, ThemeToggle, Wordmark, formatDate } from "@/components/onboarding/ui";
+import { Button, Card, Notice, SectionTitle, ThemeToggle, Wordmark, formatDate } from "@/components/onboarding/ui";
 import { companyLabel } from "@/lib/onboarding/content";
 import { stageIndex } from "@/lib/onboarding/stage";
 import { type CandidateView } from "@/lib/onboarding/types";
@@ -30,22 +31,17 @@ function daysFromNow(iso: string): number {
 export default function EmployeePortal() {
   const { token } = useParams<{ token: string }>();
   const [candidate, setCandidate] = useState<CandidateView | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "invalid">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "invalid" | "unavailable">("loading");
 
   useEffect(() => {
     let cancelled = false;
 
-    fetch(`/api/onboarding/session/${token}`)
-      .then(async (response) => {
-        if (cancelled) return;
-        if (!response.ok) {
-          setState("invalid");
-          return;
-        }
-        setCandidate((await response.json()) as CandidateView);
-        setState("ready");
-      })
-      .catch(() => !cancelled && setState("invalid"));
+    void request<CandidateView>(`/api/onboarding/session/${token}`).then((r) => {
+      if (cancelled) return;
+      if (r.ok) setCandidate(r.data);
+      // Only a 404 means the link is wrong; anything else is trouble on our side.
+      setState(r.ok ? "ready" : r.status === 404 ? "invalid" : "unavailable");
+    });
 
     return () => {
       cancelled = true;
@@ -58,6 +54,17 @@ export default function EmployeePortal() {
     return (
       <Shell>
         <p style={{ color: "var(--fg-muted)" }}>Loading…</p>
+      </Shell>
+    );
+  }
+
+  if (state === "unavailable") {
+    return (
+      <Shell>
+        <Card>
+          <SectionTitle title="We can't open your page right now" lead="Your link is fine and nothing is lost. Wait a minute, then try again." />
+          <Button onClick={() => window.location.reload()}>Try again</Button>
+        </Card>
       </Shell>
     );
   }

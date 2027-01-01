@@ -1,5 +1,6 @@
 "use client";
 
+import { request } from "@/lib/onboarding/request";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Award, CalendarClock, Check, Download, Hourglass, Send } from "lucide-react";
@@ -37,21 +38,17 @@ interface OffboardingView {
 export default function OffboardingPage() {
   const { code } = useParams<{ code: string }>();
   const [view, setView] = useState<OffboardingView | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "invalid">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "invalid" | "unavailable">("loading");
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/onboarding/offboarding/${code}`)
-      .then(async (response) => {
-        if (cancelled) return;
-        if (!response.ok) {
-          setState("invalid");
-          return;
-        }
-        setView((await response.json()) as OffboardingView);
-        setState("ready");
-      })
-      .catch(() => !cancelled && setState("invalid"));
+    void request<OffboardingView>(`/api/onboarding/offboarding/${code}`).then((r) => {
+      if (cancelled) return;
+      if (r.ok) setView(r.data);
+      // Only a 404 means the link is wrong; anything else is trouble on our side.
+      setState(r.ok ? "ready" : r.status === 404 ? "invalid" : "unavailable");
+    });
+
     return () => {
       cancelled = true;
     };
@@ -61,6 +58,17 @@ export default function OffboardingPage() {
     return (
       <Shell>
         <p style={{ color: "var(--fg-muted)" }}>Loading…</p>
+      </Shell>
+    );
+  }
+
+  if (state === "unavailable") {
+    return (
+      <Shell>
+        <Card>
+          <SectionTitle title="We can't open your page right now" lead="Your link is fine and nothing is lost. Wait a minute, then try again." />
+          <Button onClick={() => window.location.reload()}>Try again</Button>
+        </Card>
       </Shell>
     );
   }
