@@ -1,5 +1,6 @@
 "use client";
 
+import { request as send } from "@/lib/onboarding/request";
 import { useState } from "react";
 import { AtSign, Copy, Eye, Mail } from "lucide-react";
 import { MAIL_SETTINGS } from "@/lib/onboarding/content";
@@ -37,30 +38,28 @@ export default function MailboxStage({
     setBusy(true);
     setMessage(null);
 
-    const response = await fetch(`/api/onboarding/session/${token}/mailbox`, { method: "POST" });
-    const data = await response.json();
+    const response = await send<CandidateView>(`/api/onboarding/session/${token}/mailbox`, { method: "POST" });
     setBusy(false);
 
     if (!response.ok) {
-      setMessage(data.error ?? "Could not send your request.");
+      setMessage(response.error);
       return;
     }
-    onSaved(data as CandidateView);
+    onSaved(response.data);
   }
 
   async function reveal() {
     setBusy(true);
     setMessage(null);
 
-    const response = await fetch(`/api/onboarding/session/${token}/mailbox`, { method: "PUT" });
-    const data = await response.json();
+    const response = await send<Credentials>(`/api/onboarding/session/${token}/mailbox`, { method: "PUT" });
     setBusy(false);
 
     if (!response.ok) {
-      setMessage(data.error ?? "Could not fetch your credentials.");
+      setMessage(response.error);
       return;
     }
-    setCredentials(data as Credentials);
+    setCredentials(response.data);
   }
 
   if (locked) {

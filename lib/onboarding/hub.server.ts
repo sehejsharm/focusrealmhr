@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 /**
  * The single Focus Realm website. SERVER ONLY.
@@ -52,4 +52,15 @@ export function verifyLaunch(ticket: string | null | undefined): Launch | null {
   if (typeof payload.sub !== "string" || !payload.sub) return null;
 
   return { employeeCode: payload.sub, name: payload.name ?? payload.sub };
+}
+
+const used = new Map<string, number>();
+
+/** True the first time a ticket is seen, so one left in a browser's history opens nothing. Tickets last two minutes, so memory is enough. */
+export function firstUse(ticket: string, now = Date.now()): boolean {
+  for (const [key, until] of used) if (until < now) used.delete(key);
+  const key = createHash("sha256").update(ticket).digest("base64url");
+  if (used.has(key)) return false;
+  used.set(key, now + (MAX_TICKET_SECONDS + 60) * 1000);
+  return true;
 }

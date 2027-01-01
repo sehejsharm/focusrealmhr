@@ -1,5 +1,6 @@
 "use client";
 
+import { request as send } from "@/lib/onboarding/request";
 import { useState } from "react";
 import { BookOpen, Check, ExternalLink, PlayCircle } from "lucide-react";
 import { resourcesFor } from "@/lib/onboarding/content";
@@ -23,17 +24,20 @@ export default function LearningStage({
   locked: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const resources = resourcesFor(candidate.companies);
   const single = candidate.companies.length === 1;
   const done = resources.filter((r) => candidate.resources[r.id]).length;
 
   async function markDone(resourceId: string) {
     setBusy(resourceId);
-    const response = await fetch(`/api/onboarding/session/${token}/resource/${resourceId}`, {
+    setProblem(null);
+    const response = await send<CandidateView>(`/api/onboarding/session/${token}/resource/${resourceId}`, {
       method: "POST",
     });
     setBusy(null);
-    if (response.ok) onSaved((await response.json()) as CandidateView);
+    if (response.ok) onSaved(response.data);
+    else setProblem(response.error);
   }
 
   return (
@@ -51,6 +55,12 @@ export default function LearningStage({
       {locked && (
         <div className="mb-5">
           <Notice tone="warn">Submit your details first — this opens straight after.</Notice>
+        </div>
+      )}
+
+      {problem && (
+        <div className="mb-5">
+          <Notice tone="bad">{problem}</Notice>
         </div>
       )}
 

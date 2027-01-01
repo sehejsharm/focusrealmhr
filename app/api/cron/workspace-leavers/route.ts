@@ -23,9 +23,16 @@ function authorised(request: Request): boolean {
 export async function GET(request: Request) {
   if (!authorised(request)) return error("Not authorised.", 401);
   // Always touch the database, connected or not: Supabase pauses idle free projects.
-  await keepDatabaseAwake();
+  // A failure there must not stop leavers being signed out below.
+  const awake = await keepDatabaseAwake().then(
+    () => true,
+    (cause) => {
+      console.error("Database keep-alive failed", cause);
+      return false;
+    },
+  );
   if (!workspaceConfigured() && !crmConfigured()) {
-    return json({ ok: true, skipped: "Neither the Workspace nor the Sales CRM is connected." });
+    return json({ ok: awake, skipped: "Neither the Workspace nor the Sales CRM is connected." });
   }
 
   const workspace = await offboardLeavers();
@@ -33,7 +40,7 @@ export async function GET(request: Request) {
   if (workspace.failed.length > 0) console.error("Workspace offboarding failures", workspace.failed);
   if (crm.failed.length > 0) console.error("CRM offboarding failures", crm.failed);
   return json({
-    ok: workspace.failed.length === 0 && crm.failed.length === 0,
+    ok: awake && workspace.failed.length === 0 && crm.failed.length === 0,
     ...workspace,
     crm,
     at: new Date().toISOString(),

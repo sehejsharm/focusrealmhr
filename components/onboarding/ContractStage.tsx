@@ -1,5 +1,6 @@
 "use client";
 
+import { request } from "@/lib/onboarding/request";
 import { useEffect, useState } from "react";
 import { Clock, Download, ExternalLink, FileSignature } from "lucide-react";
 import type { Contract } from "@/lib/onboarding/contract";
@@ -26,6 +27,7 @@ export default function ContractStage({
     null,
   );
   const [notReady, setNotReady] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [signature, setSignature] = useState<Signature | null>(null);
   const [companySignature, setCompanySignature] = useState<CompanySignature | null>(null);
   const [typedName, setTypedName] = useState("");
@@ -38,22 +40,23 @@ export default function ContractStage({
     if (locked) return;
 
     let cancelled = false;
-    fetch(`/api/onboarding/session/${token}/contract`)
-      .then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json() }))
-      .then(({ ok, status, data }) => {
-        if (cancelled) return;
-        if (!ok) {
-          // 409 means the founders are still preparing this role's agreement.
-          setNotReady(status === 409);
-          return;
-        }
-        setNotReady(false);
-        setContract((data.contract as Contract) ?? null);
-        setDocument(data.kind === "bespoke" ? data.document : null);
-        setSignature(data.signature as Signature | null);
-        setCompanySignature(data.companySignature as CompanySignature | null);
-      })
-      .catch(() => {});
+    void request<{
+      kind: string;
+      contract?: Contract;
+      document: { originalName: string; bytes: number };
+      signature: Signature | null;
+      companySignature: CompanySignature | null;
+    }>(`/api/onboarding/session/${token}/contract`).then((r) => {
+      if (cancelled) return;
+      // 409 means the founders are still preparing this role's agreement.
+      setNotReady(!r.ok && r.status === 409);
+      setUnavailable(!r.ok && r.status !== 409);
+      if (!r.ok) return;
+      setContract(r.data.contract ?? null);
+      setDocument(r.data.kind === "bespoke" ? r.data.document : null);
+      setSignature(r.data.signature);
+      setCompanySignature(r.data.companySignature);
+    });
 
     return () => {
       cancelled = true;
@@ -77,7 +80,7 @@ export default function ContractStage({
     setBusy(true);
     setMessage(null);
 
-    const response = await fetch(`/api/onboarding/session/${token}/contract`, {
+    const response = await request<CandidateView>(`/api/onboarding/session/${token}/contract`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -86,14 +89,13 @@ export default function ContractStage({
         electronicSignatureConsent: signingConsent,
       }),
     });
-    const data = await response.json();
     setBusy(false);
 
     if (!response.ok) {
-      setMessage(data.error ?? "Could not sign.");
+      setMessage(response.error);
       return;
     }
-    onSaved(data as CandidateView);
+    onSaved(response.data);
   }
 
   const isSigned = Boolean(candidate.signedAt);
@@ -157,6 +159,10 @@ export default function ContractStage({
           </a>
         )}
       </Card>
+
+      {unavailable && (
+        <Notice tone="bad">Your agreement could not be loaded. Refresh this page in a minute to try again.</Notice>
+      )}
 
       {notReady && (
         <Card>
@@ -307,20 +313,19 @@ function SuggestChanges({
   async function send() {
     setBusy(true);
     setMessage(null);
-    const response = await fetch(`/api/onboarding/session/${token}/contract/suggestions`, {
+    const response = await request<CandidateView>(`/api/onboarding/session/${token}/contract/suggestions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ clause: clause || undefined, text }),
     });
-    const data = await response.json().catch(() => ({}));
     setBusy(false);
     if (!response.ok) {
-      setMessage(data.error ?? "Could not send your suggestion.");
+      setMessage(response.error);
       return;
     }
     setText("");
     setClause("");
-    onSaved(data as CandidateView);
+    onSaved(response.data);
   }
 
   return (

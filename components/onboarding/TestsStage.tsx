@@ -1,5 +1,6 @@
 "use client";
 
+import { request as send } from "@/lib/onboarding/request";
 import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import type { ClientTest } from "@/lib/onboarding/tests.server";
@@ -45,12 +46,15 @@ export default function TestsStage({
 }) {
   const [openTest, setOpenTest] = useState<ClientTest | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   async function openRunner(testId: string) {
     setLoading(testId);
-    const response = await fetch(`/api/onboarding/session/${token}/test/${testId}`);
+    setProblem(null);
+    const response = await send<ClientTest>(`/api/onboarding/session/${token}/test/${testId}`);
     setLoading(null);
-    if (response.ok) setOpenTest((await response.json()) as ClientTest);
+    if (response.ok) setOpenTest(response.data);
+    else setProblem(response.error);
   }
 
   if (openTest) {
@@ -89,6 +93,12 @@ export default function TestsStage({
               ? "Mark your handbook and video as done first — the assessment opens straight after."
               : "Mark both handbooks and both videos as done first — the assessments open straight after."}
           </Notice>
+        </div>
+      )}
+
+      {problem && (
+        <div className="mb-5">
+          <Notice tone="bad">{problem}</Notice>
         </div>
       )}
 
@@ -178,21 +188,20 @@ function TestRunner({
     setBusy(true);
     setMessage(null);
 
-    const response = await fetch(`/api/onboarding/session/${token}/test/${test.id}`, {
+    const response = await send<SubmitResult>(`/api/onboarding/session/${token}/test/${test.id}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ answers }),
     });
-    const data = await response.json();
     setBusy(false);
 
     if (!response.ok) {
-      setMessage(data.error ?? "Could not submit.");
+      setMessage(response.error);
       return;
     }
 
-    setResult(data as SubmitResult);
-    onSaved((data as SubmitResult).candidate);
+    setResult(response.data);
+    onSaved(response.data.candidate);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 

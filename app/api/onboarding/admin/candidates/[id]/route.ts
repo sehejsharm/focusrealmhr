@@ -188,17 +188,23 @@ async function act(
       const designation = body.designation?.trim() || "Authorized Signatory";
       if (!typedName) return error("Type the signatory's full name.");
 
-      const updated = await updateCandidate(id, (c) => ({
-        ...c,
-        companySignature: {
-          typedName,
-          designation,
-          signedAt: new Date().toISOString(),
-          ip: clientIp(request),
-        },
-        contractVerifiedAt: c.contractVerifiedAt ?? new Date().toISOString(),
-        contractRejection: undefined,
-      }));
+      // Only onto the signature the founder was looking at: it may have been
+      // voided a moment ago by an edit, or countersigned by another founder.
+      const signedAt = candidate.signature.signedAt;
+      const now = new Date().toISOString();
+      const updated = await updateCandidate(id, (c) =>
+        c.companySignature || c.signature?.signedAt !== signedAt
+          ? c
+          : {
+              ...c,
+              companySignature: { typedName, designation, signedAt: now, ip: clientIp(request) },
+              contractVerifiedAt: c.contractVerifiedAt ?? now,
+              contractRejection: undefined,
+            },
+      );
+      if (updated && updated.companySignature?.signedAt !== now) {
+        return error("This agreement changed a moment ago. Refresh to see it before countersigning.", 409);
+      }
       return json({ ok: true, stage: updated ? currentStage(updated) : null });
     }
 
@@ -291,12 +297,17 @@ async function act(
         return error("This agreement is countersigned and cannot be sent back.", 409);
       }
 
-      const updated = await updateCandidate(id, (c) => ({
-        ...c,
-        signature: undefined,
-        contractVerifiedAt: undefined,
-        contractRejection: { note, at: new Date().toISOString() },
-      }));
+      const updated = await updateCandidate(id, (c) =>
+        c.companySignature
+          ? c
+          : {
+              ...c,
+              signature: undefined,
+              contractVerifiedAt: undefined,
+              contractRejection: { note, at: new Date().toISOString() },
+            },
+      );
+      if (updated?.companySignature) return error("Another founder countersigned this a moment ago.", 409);
       return json({ ok: true, stage: updated ? currentStage(updated) : null });
     }
 

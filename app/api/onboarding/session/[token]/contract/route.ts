@@ -4,7 +4,7 @@ import { buildContract, contractToText } from "@/lib/onboarding/contract";
 import { agreementReady, currentStage, requiredTestIds } from "@/lib/onboarding/stage";
 import { toCandidateView } from "@/lib/onboarding/view";
 import { assessmentsPassedPhrase } from "@/lib/onboarding/content";
-import type { Signature } from "@/lib/onboarding/types";
+import type { Candidate, Signature } from "@/lib/onboarding/types";
 
 /** The agreement, generated from the candidate's own submitted details. */
 export async function GET(
@@ -59,6 +59,12 @@ export async function GET(
     signature: candidate.signature ?? null,
     companySignature: candidate.companySignature ?? null,
   });
+}
+
+/** Everything on the record that decides what the agreement says. */
+function signedText(c: Candidate) {
+  const contract = c.agreement?.kind === "bespoke" ? null : buildContract(c);
+  return [c.agreement ?? null, contract && contractToText(contract)];
 }
 
 export async function POST(
@@ -133,14 +139,27 @@ export async function POST(
     contractSnapshot: snapshot,
   };
 
-  const updated = await updateCandidate(candidate.id, (c) => ({
-    ...c,
-    signature,
-    // A fresh signature clears any earlier rejection note.
-    contractRejection: undefined,
-    contractUpdate: undefined,
-  }));
+  // Re-checked as it is saved: a signature only ever lands on the text it was
+  // given for, never on one a founder changed while the intern was signing.
+  const updated = await updateCandidate(candidate.id, (c) => {
+    if (c.signature || c.removal || JSON.stringify(signedText(c)) !== JSON.stringify(signedText(candidate))) return c;
+    return {
+      ...c,
+      signature,
+      // A fresh signature clears any earlier rejection note.
+      contractRejection: undefined,
+      contractUpdate: undefined,
+    };
+  });
   if (!updated) return error("Could not record your signature.", 500);
+  if (updated.signature?.signedAt !== signature.signedAt) {
+    return error(
+      updated.signature
+        ? "This agreement is already signed."
+        : "The founders changed the agreement while you were signing. Refresh this page, read the new version and sign that.",
+      409,
+    );
+  }
 
   return json(toCandidateView(updated));
 }
